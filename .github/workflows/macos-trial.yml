@@ -1,0 +1,49 @@
+name: macOS trial
+
+on:
+  push:
+    branches: [ci/macos-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy pytest -e ".[mps]"
+      - name: Probe the machine and MPS
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; sw_vers; xcrun --show-sdk-version
+          python - <<'PY'
+          import torch
+          print("torch", torch.__version__, "mps built", torch.backends.mps.is_built(), "available", torch.backends.mps.is_available())
+          if torch.backends.mps.is_available():
+              print("recommended max memory", torch.mps.recommended_max_memory())
+              x = torch.randn(256, 256)
+              print("max diff vs CPU", ((x.to("mps") @ x.to("mps")).cpu() - x @ x).abs().max().item())
+          PY
+      - name: Build the Metal encoder
+        id: build
+        continue-on-error: true
+        run: python -m fitq.convert.enc.metal.build
+      - name: Metal encoder tests
+        continue-on-error: true
+        run: pytest -v -rs --durations=5 tests/test_metal_viterbi.py tests/test_fitq2_dev_codes.py tests/test_b4_backend_parity.py
+      - name: Mac conversion tests
+        continue-on-error: true
+        run: pytest -v -rs --durations=5 tests/test_mps_convert.py
+      - name: Full suite
+        if: always()
+        run: pytest -q -rfE --durations=15
