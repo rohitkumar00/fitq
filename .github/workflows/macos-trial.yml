@@ -34,16 +34,13 @@ jobs:
               x = torch.randn(256, 256)
               print("max diff vs CPU", ((x.to("mps") @ x.to("mps")).cpu() - x @ x).abs().max().item())
           PY
-      - name: Build the Metal encoder
-        id: build
+      - name: Failing files alone, three times
         continue-on-error: true
-        run: python -m fitq.convert.enc.metal.build
-      - name: Metal encoder tests
+        run: |
+          for i in 1 2 3; do pytest -q -rf tests/test_eval_ram_16k.py tests/test_fitq2_modes_and_hybrid.py tests/test_glm5.py | tail -8; done
+      - name: Failing files alone, one thread
         continue-on-error: true
-        run: pytest -v -rs --durations=5 tests/test_metal_viterbi.py tests/test_fitq2_dev_codes.py tests/test_b4_backend_parity.py
-      - name: Mac conversion tests
-        continue-on-error: true
-        run: pytest -v -rs --durations=5 tests/test_mps_convert.py
-      - name: Full suite
-        if: always()
-        run: pytest -q -rfE --durations=15
+        env:
+          OMP_NUM_THREADS: "1"
+          VECLIB_MAXIMUM_THREADS: "1"
+        run: pytest -q -rf tests/test_eval_ram_16k.py tests/test_fitq2_modes_and_hybrid.py tests/test_glm5.py | tail -8
